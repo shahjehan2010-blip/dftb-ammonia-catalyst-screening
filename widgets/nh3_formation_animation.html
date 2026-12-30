@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="inline-flex rounded-md border border-[var(--border)] overflow-hidden shrink-0">
+        <button data-step="0" class="step-btn px-2 py-1 text-xs cursor-pointer">A: N→NH</button>
+        <button data-step="1" class="step-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">B: NH→NH₂</button>
+        <button data-step="2" class="step-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">C: NH₂→NH₃</button>
+      </div>
+      <button id="playBtn" type="button"
+        class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+        Pause
+      </button>
+      <input id="scrub" type="range" min="0" max="1000" value="0"
+        class="accent-[var(--primary)] flex-1 min-w-[90px] cursor-pointer" />
+      <div class="inline-flex rounded-md border border-[var(--border)] overflow-hidden shrink-0">
+        <button data-view="3d" class="view-btn px-2 py-1 text-xs cursor-pointer">3D</button>
+        <button data-view="side" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Side</button>
+        <button data-view="top" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Top</button>
+      </div>
+    </div>
+
+    <!-- Dual synced canvases -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-1">
+          <span id="stepTitle" class="font-medium text-[var(--foreground)]">Step A: N* + H* → NH*</span>
+          <span id="viewBadge" class="font-mono">3D</span>
+        </div>
+        <canvas id="atomCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 230px; display:block;"></canvas>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-1">
+          <span class="font-medium text-[var(--foreground)]">Step Energy Profile</span>
+          <span id="barrierBadge" class="font-mono">ΔE = -2.12 eV</span>
+        </div>
+        <canvas id="energyCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 230px; display:block;"></canvas>
+      </div>
+    </div>
+
+    <!-- Compact readout bar -->
+    <div class="grid grid-cols-4 gap-2 pt-1.5 border-t border-[var(--card-border)] text-xs font-mono tabular-nums">
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Coord s</span><span id="roS" class="font-semibold">0.000</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">ΔE (eV)</span><span id="roE" class="font-semibold">0.000</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">N–H bonds</span><span id="roBonds" class="font-semibold">0 / 1</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Active step</span><span id="roStep" class="font-semibold">A (1/3)</span></div>
+    </div>
+  </div>
+
+  <script>
+    const STEPS = [
+      {
+        label: "Step A: N* + H* → NH*",
+        short: "A (1/3)",
+        targetH: 1,
+        symbols: ["Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","N","H"],
+        ts_idx: 0,
+        s_norm: [0.0, 0.5112, 0.7009, 0.8442, 1.0],
+        rel_e: [0.0, -1.718, -2.2033, -2.5316, -2.117],
+        Ea_fwd: 0.0,
+        dE_rxn: -2.117,
+        positions: [
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.419],[4.299,1.433,7.102],[1.433,4.299,7.454],[4.299,4.299,7.098],[-0.202,0.001,8.66],[3.068,0.001,8.66],[-0.202,2.865,8.66],[3.068,2.865,8.66],[1.433,1.433,10.002],[4.299,1.433,9.583]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.566,1.412,7.563],[4.056,1.394,7.586],[1.578,4.308,7.32],[4.043,4.343,7.5],[0.019,-0.131,8.675],[2.672,-0.177,9.062],[-0.001,2.974,8.644],[2.679,3.025,9.027],[1.034,1.44,10.156],[1.532,1.436,11.199]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.602,1.403,7.398],[4.153,1.416,7.348],[1.546,4.344,7.373],[4.269,4.308,7.058],[-0.088,-0.062,8.576],[3.093,-0.179,8.829],[-0.079,2.92,8.55],[3.082,3.026,8.775],[1.464,1.437,9.967],[2.143,1.44,10.765]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.271,1.419,7.459],[4.466,1.421,7.39],[1.26,4.315,7.428],[4.484,4.308,7.216],[-0.192,-0.094,8.991],[2.975,-0.132,8.567],[-0.19,2.952,8.968],[2.973,2.99,8.552],[1.578,1.435,10.02],[2.119,1.434,10.916]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.282],[4.299,1.433,7.297],[1.433,4.299,7.297],[4.299,4.299,7.224],[-0.029,-0.029,8.609],[2.895,-0.029,8.609],[-0.029,2.895,8.609],[2.895,2.895,8.609],[1.433,1.433,10.101],[1.433,1.433,11.146]]
+        ]
+      },
+      {
+        label: "Step B: NH* + H* → NH₂*",
+        short: "B (2/3)",
+        targetH: 2,
+        symbols: ["Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","N","H","H"],
+        ts_idx: 0,
+        s_norm: [0.0, 0.2905, 0.502, 0.786, 1.0],
+        rel_e: [0.0, -0.9811, -0.1846, -1.9727, -1.962],
+        Ea_fwd: 0.0,
+        dE_rxn: -1.962,
+        positions: [
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.294],[4.299,1.433,7.013],[1.433,4.299,7.485],[4.299,4.299,7.304],[-0.165,0.138,8.646],[3.031,0.138,8.646],[-0.165,2.728,8.646],[3.031,2.728,8.646],[1.433,1.433,10.149],[1.433,1.433,11.193],[4.299,1.433,9.598]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.616,1.432,7.384],[4.128,1.433,7.262],[1.582,4.3,7.465],[4.078,4.299,7.416],[-0.095,0.016,8.537],[3.09,0.163,9.041],[-0.094,2.85,8.537],[3.09,2.703,9.041],[1.201,1.433,10.203],[1.039,1.433,11.235],[3.643,1.433,10.019]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.59,1.429,7.336],[4.148,1.431,7.316],[1.587,4.303,7.438],[4.137,4.302,7.302],[-0.053,0,8.566],[3.018,0.034,8.918],[-0.051,2.865,8.563],[3.016,2.832,8.912],[1.295,1.434,10.203],[1.169,1.434,11.234],[2.871,1.433,10.186]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.398,1.432,7.161],[4.341,1.431,7.39],[1.268,4.3,7.315],[4.44,4.3,7.456],[0.149,0.124,8.782],[2.767,-0.044,8.578],[0.149,2.741,8.779],[2.768,2.91,8.576],[1.67,1.434,10.382],[1.054,1.434,11.212],[2.673,1.433,10.658]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.099],[4.299,1.433,7.401],[1.433,4.299,7.152],[4.299,4.299,7.454],[0.153,0.009,8.599],[2.713,0.009,8.599],[0.153,2.857,8.599],[2.713,2.857,8.599],[1.433,1.433,10.322],[0.592,1.433,10.926],[2.274,1.433,10.926]]
+        ]
+      },
+      {
+        label: "Step C: NH₂* + H* → NH₃*",
+        short: "C (3/3)",
+        targetH: 3,
+        symbols: ["Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","Fe","N","H","H","H"],
+        ts_idx: 2,
+        s_norm: [0.0, 0.1993, 0.423, 0.8175, 1.0],
+        rel_e: [0.0, -1.2595, 1.7813, -1.1772, -1.7582],
+        Ea_fwd: 1.7813,
+        dE_rxn: -1.7582,
+        positions: [
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.218],[4.299,1.433,7.515],[1.433,4.299,6.992],[4.299,4.299,7.362],[0.182,-0.148,8.591],[2.684,-0.148,8.591],[0.182,3.014,8.591],[2.684,3.014,8.591],[1.433,1.433,10.198],[0.597,1.433,10.811],[2.269,1.433,10.811],[4.299,1.433,9.081]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.567,1.308,7.386],[4.111,1.285,7.443],[1.586,4.469,7.408],[4.124,4.464,7.429],[-0.019,-0.007,8.704],[2.779,0.007,9.158],[-0.011,2.891,8.446],[2.807,2.916,8.745],[2.357,1.202,10.6],[1.392,1.443,10.871],[3.005,1.389,11.378],[4.406,-0.015,9.82]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.55,1.395,7.077],[4.117,1.266,7.549],[1.552,4.279,7.004],[4.05,4.561,7.644],[0.276,-0.047,8.42],[2.502,0.322,9.202],[0.036,2.934,8.342],[2.541,2.846,8.617],[1.575,1.387,10.599],[1.36,0.7,11.44],[1.839,2.317,10.99],[5.69,1.128,9.488]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.649,1.547,7.517],[4.132,1.416,7.416],[1.636,4.135,7.471],[4.149,4.31,7.281],[0.034,-0.066,8.5],[2.91,-0.195,9.021],[-0.126,2.873,8.554],[3.075,2.953,9.102],[2.875,1.842,10.599],[3.558,1.851,11.373],[1.97,1.487,10.947],[2.629,-0.694,10.449]],
+          [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.592,1.433,7.31],[4.137,1.433,7.326],[1.606,4.299,7.445],[4.126,4.299,7.457],[0.004,0.058,8.527],[2.847,0.129,8.932],[0.004,2.808,8.527],[2.847,2.737,8.932],[2.913,1.433,11.157],[3.899,1.433,11.437],[2.431,2.267,11.516],[2.431,0.599,11.516]]
+        ]
+      }
+    ];
+
+    let stepIdx = 0;
+    let view = "3d";
+    let playing = true;
+    let u = 0;
+    let lastTs = null;
+    let rotPhase = 0;
+
+    const atomCanvas = document.getElementById("atomCanvas");
+    const energyCanvas = document.getElementById("energyCanvas");
+    const playBtn = document.getElementById("playBtn");
+    const scrub = document.getElementById("scrub");
+    const stepTitle = document.getElementById("stepTitle");
+    const viewBadge = document.getElementById("viewBadge");
+    const barrierBadge = document.getElementById("barrierBadge");
+    const roS = document.getElementById("roS");
+    const roE = document.getElementById("roE");
+    const roBonds = document.getElementById("roBonds");
+    const roStep = document.getElementById("roStep");
+    const stepBtns = Array.from(document.querySelectorAll(".step-btn"));
+    const viewBtns = Array.from(document.querySelectorAll(".view-btn"));
+
+    function cssVar(name, fb) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
+    }
+
+    function updateButtons() {
+      const p = cssVar("--primary", "#2563eb");
+      const pf = cssVar("--primary-foreground", "#ffffff");
+      const m = cssVar("--muted-foreground", "#64748b");
+      stepBtns.forEach(b => {
+        const a = Number(b.dataset.step) === stepIdx;
+        b.style.background = a ? p : "transparent";
+        b.style.color = a ? pf : m;
+        b.style.fontWeight = a ? "600" : "400";
+      });
+      viewBtns.forEach(b => {
+        const a = b.dataset.view === view;
+        b.style.background = a ? p : "transparent";
+        b.style.color = a ? pf : m;
+        b.style.fontWeight = a ? "600" : "400";
+      });
+      const st = STEPS[stepIdx];
+      stepTitle.textContent = st.label;
+      viewBadge.textContent = view === "3d" ? "3D" : (view === "side" ? "Side x–z" : "Top x–y");
+      barrierBadge.textContent = st.Ea_fwd > 0.01 ? `Ea = +${st.Ea_fwd.toFixed(2)} eV` : `ΔE = ${st.dE_rxn.toFixed(2)} eV`;
+      roStep.textContent = st.short;
+    }
+
+    function interpScalar(st, s) {
+      const xs = st.s_norm, ys = st.rel_e;
+      if (s <= xs[0]) return ys[0];
+      if (s >= xs[xs.length - 1]) return ys[ys.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (s >= xs[i] && s <= xs[i + 1]) {
+          const a = (s - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9);
+          const t = a * a * (3 - 2 * a);
+          return (1 - t) * ys[i] + t * ys[i + 1];
+        }
+      }
+      return ys[ys.length - 1];
+    }
+
+    function interpPos(st, s) {
+      const xs = st.s_norm;
+      let i = 0;
+      while (i < xs.length - 2 && s > xs[i + 1]) i++;
+      const a = Math.max(0, Math.min(1, (s - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9)));
+      return st.positions[i].map((pt, k) => [
+        (1 - a) * pt[0] + a * st.positions[i + 1][k][0],
+        (1 - a) * pt[1] + a * st.positions[i + 1][k][1],
+        (1 - a) * pt[2] + a * st.positions[i + 1][k][2],
+      ]);
+    }
+
+    function resize(c) {
+      const r = c.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(100, Math.round(r.width * dpr));
+      const h = Math.max(100, Math.round(r.height * dpr));
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      return { w: r.width, h: r.height, dpr };
+    }
+
+    function drawAtoms(st, pos) {
+      const { w, h, dpr } = resize(atomCanvas);
+      const ctx = atomCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const accent = cssVar("--primary", "#3b82f6");
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const cx = 2.6, cy = 2.0, cz = 8.4;
+      const yaw = -0.42 + 0.14 * Math.sin(rotPhase);
+      const pitch = 0.40;
+      const proj = pt => {
+        const x = pt[0] - cx, y = pt[1] - cy, z = pt[2] - cz;
+        if (view === "side") {
+          const sc = Math.min(w / 8.0, h / 7.2);
+          return { px: w * 0.5 + x * sc, py: h * 0.58 - z * sc, depth: y, sc };
+        }
+        if (view === "top") {
+          const sc = Math.min(w / 7.8, h / 7.4);
+          return { px: w * 0.5 + x * sc, py: h * 0.52 - (pt[1] - 2.15) * sc, depth: z, sc };
+        }
+        const x1 = x * Math.cos(yaw) - y * Math.sin(yaw);
+        const y1 = x * Math.sin(yaw) + y * Math.cos(yaw);
+        const z2 = z * Math.cos(pitch) - y1 * Math.sin(pitch);
+        const y2 = z * Math.sin(pitch) + y1 * Math.cos(pitch);
+        const persp = 1 / (1 - y2 * 0.042);
+        const sc = Math.min(w / 8.4, h / 7.4) * persp;
+        return { px: w * 0.5 + x1 * sc, py: h * 0.58 - z2 * sc, depth: y2, sc };
+      };
+
+      const items = pos.map((pt, i) => ({
+        i, sym: st.symbols[i], layer: i < 4 ? 0 : (i < 8 ? 1 : 2), pt, ...proj(pt)
+      }));
+      const nItem = items.find(it => it.sym === "N");
+      const hItems = items.filter(it => it.sym === "H");
+
+      // Count N-H bonds (< 1.55 Å)
+      let bondCount = 0;
+      const bonds = [];
+      for (const hIt of hItems) {
+        const d = Math.hypot(nItem.pt[0]-hIt.pt[0], nItem.pt[1]-hIt.pt[1], nItem.pt[2]-hIt.pt[2]);
+        if (d < 1.55) { bondCount++; bonds.push({ h: hIt, d }); }
+        else if (d < 2.2) { bonds.push({ h: hIt, d, weak: true }); }
+      }
+
+      items.sort((a, b) => a.depth - b.depth);
+
+      // Draw N-H bonds behind foreground atoms
+      const drawBonds = () => {
+        ctx.save();
+        for (const b of bonds) {
+          ctx.beginPath();
+          ctx.strokeStyle = b.weak ? "#f59e0b" : "#38bdf8";
+          ctx.lineWidth = b.weak ? 1.8 : 3.4;
+          if (b.weak) ctx.setLineDash([4, 3]); else ctx.setLineDash([]);
+          ctx.moveTo(nItem.px, nItem.py);
+          ctx.lineTo(b.h.px, b.h.py);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      let drawnBonds = false;
+
+      for (const it of items) {
+        if (!drawnBonds && (it.sym === "N" || it.sym === "H")) {
+          drawBonds();
+          drawnBonds = true;
+        }
+        const baseR = it.sym === "H" ? 0.34 : (it.sym === "N" ? 0.56 : (it.layer === 2 ? 0.62 : 0.54));
+        const r = Math.max(6.5, Math.min(19, baseR * it.sc));
+        ctx.beginPath();
+        ctx.arc(it.px, it.py, r, 0, Math.PI * 2);
+        const g = ctx.createRadialGradient(it.px - r * 0.3, it.py - r * 0.3, r * 0.1, it.px, it.py, r);
+        if (it.sym === "N") {
+          g.addColorStop(0, "#93c5fd"); g.addColorStop(0.55, "#2563eb"); g.addColorStop(1, "#1e3a8a");
+        } else if (it.sym === "H") {
+          g.addColorStop(0, "#ffffff"); g.addColorStop(0.6, "#bae6fd"); g.addColorStop(1, "#0284c7");
+        } else if (it.layer === 2) {
+          g.addColorStop(0, "#e2e8f0"); g.addColorStop(0.6, "#94a3b8"); g.addColorStop(1, "#475569");
+        } else {
+          g.addColorStop(0, "#cbd5e1"); g.addColorStop(0.6, "#64748b"); g.addColorStop(1, "#334155");
+        }
+        ctx.fillStyle = g;
+        ctx.globalAlpha = (it.sym === "Fe" && it.layer < 2) ? 0.62 : 1.0;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = it.sym === "H" ? "#0369a1" : (it.sym === "N" ? "#1e3a8a" : border);
+        ctx.lineWidth = it.sym === "Fe" ? 0.8 : 1.3;
+        ctx.stroke();
+
+        if (it.sym === "N" || it.sym === "H") {
+          ctx.fillStyle = it.sym === "H" ? "#0f172a" : "#ffffff";
+          ctx.font = it.sym === "H" ? "bold 8px sans-serif" : "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(it.sym, it.px, it.py + 0.5);
+        }
+      }
+
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillStyle = muted;
+      ctx.fillText("● Fe   ", 10, h - 10);
+      ctx.fillStyle = accent;
+      ctx.fillText("● N   ", 46, h - 10);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("● H", 76, h - 10);
+
+      return bondCount;
+    }
+
+    function drawEnergy(st, s, curE) {
+      const { w, h, dpr } = resize(energyCanvas);
+      const ctx = energyCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const fg = cssVar("--foreground", "#e2e8f0");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const accent = cssVar("--primary", "#3b82f6");
+      const danger = cssVar("--error", "#ef4444");
+      const warn = cssVar("--warning", "#f59e0b");
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const ys = st.rel_e;
+      const yMin = Math.min(...ys, -2.5) - 0.35;
+      const yMax = Math.max(...ys, 0.3) + 0.45;
+      const pad = { l: 44, r: 14, t: 18, b: 34 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const tx = x => pad.l + x * pw;
+      const ty = y => pad.t + (1 - (y - yMin) / (yMax - yMin)) * ph;
+
+      // 0 eV baseline
+      ctx.strokeStyle = muted;
+      ctx.globalAlpha = 0.45;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, ty(0));
+      ctx.lineTo(w - pad.r, ty(0));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      ctx.font = "11px monospace";
+      ctx.fillStyle = muted;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      const ticks = [Math.ceil(yMin), 0, Math.floor(yMax)].filter((v, i, a) => a.indexOf(v) === i);
+      for (const yv of ticks) {
+        const py = ty(yv);
+        ctx.fillText(yv.toFixed(0), pad.l - 6, py);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (const xv of [0, 0.5, 1.0]) ctx.fillText(xv.toFixed(1), tx(xv), h - pad.b + 6);
+      ctx.font = "11px sans-serif";
+      ctx.fillText("Reaction Coordinate s", pad.l + pw * 0.5, h - 14);
+
+      ctx.save();
+      ctx.translate(12, pad.t + ph * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.fillText("ΔE (eV)", 0, 0);
+      ctx.restore();
+
+      // Curve
+      ctx.beginPath();
+      for (let i = 0; i <= 100; i++) {
+        const xs = i / 100;
+        const ysVal = interpScalar(st, xs);
+        if (i === 0) ctx.moveTo(tx(xs), ty(ysVal));
+        else ctx.lineTo(tx(xs), ty(ysVal));
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Points
+      st.s_norm.forEach((xs, i) => {
+        const isTS = i === st.ts_idx && st.Ea_fwd > 0.01;
+        ctx.beginPath();
+        ctx.arc(tx(xs), ty(st.rel_e[i]), isTS ? 5.2 : 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = isTS ? danger : accent;
+        ctx.fill();
+        ctx.strokeStyle = bg;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      });
+
+      if (st.Ea_fwd > 0.01) {
+        ctx.fillStyle = danger;
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`TS +${st.Ea_fwd.toFixed(2)} eV`, tx(st.s_norm[st.ts_idx]), ty(st.rel_e[st.ts_idx]) - 12);
+      }
+
+      // Moving dot
+      ctx.beginPath();
+      ctx.arc(tx(s), ty(curE), 6.8, 0, Math.PI * 2);
+      ctx.fillStyle = warn;
+      ctx.fill();
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    function render() {
+      const st = STEPS[stepIdx];
+      const pos = interpPos(st, u);
+      const curE = interpScalar(st, u);
+      const bondCount = drawAtoms(st, pos);
+      drawEnergy(st, u, curE);
+      roS.textContent = u.toFixed(3);
+      roE.textContent = curE.toFixed(3);
+      roBonds.textContent = `${bondCount} / ${st.targetH}`;
+      scrub.value = Math.round(u * 1000);
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (playing) {
+        u += dt * 0.28;
+        if (u >= 1.0) {
+          u = 0;
+          stepIdx = (stepIdx + 1) % STEPS.length;
+          updateButtons();
+        }
+        rotPhase += dt * 0.85;
+      }
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    stepBtns.forEach(b => b.addEventListener("click", () => {
+      stepIdx = Number(b.dataset.step);
+      u = 0;
+      updateButtons();
+      render();
+    }));
+    viewBtns.forEach(b => b.addEventListener("click", () => {
+      view = b.dataset.view;
+      updateButtons();
+      render();
+    }));
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "Pause" : "Play";
+    });
+    scrub.addEventListener("input", () => {
+      u = Number(scrub.value) / 1000;
+      render();
+    });
+    window.addEventListener("resize", render);
+    window.addEventListener("themechange", () => { updateButtons(); render(); });
+
+    updateButtons();
+    render();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

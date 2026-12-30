@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <button id="playBtn" type="button"
+        class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+        Pause
+      </button>
+      <div class="flex items-center gap-1.5 flex-1 min-w-[120px]">
+        <span class="text-[var(--muted-foreground)] shrink-0">s</span>
+        <input id="scrub" type="range" min="0" max="1000" value="0"
+          class="accent-[var(--primary)] w-full cursor-pointer" />
+        <span id="sVal" class="font-mono tabular-nums w-9 text-right">0.00</span>
+      </div>
+      <div class="inline-flex rounded-md border border-[var(--border)] overflow-hidden shrink-0">
+        <button data-view="3d" class="view-btn px-2 py-1 text-xs cursor-pointer">3D</button>
+        <button data-view="side" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Side</button>
+        <button data-view="top" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Top</button>
+      </div>
+    </div>
+
+    <!-- Side-by-side live atomic animations -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs mb-1">
+          <span class="font-semibold text-[var(--foreground)]">Fe(100) · Ea = 4.55 eV</span>
+          <span id="feBadge" class="font-mono tabular-nums text-[var(--muted-foreground)]">ΔE 0.00 eV · 1.13 Å</span>
+        </div>
+        <canvas id="feCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 245px; display:block;"></canvas>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs mb-1">
+          <span class="font-semibold text-[var(--foreground)]">Cu(100) · Ea = 5.53 eV</span>
+          <span id="cuBadge" class="font-mono tabular-nums text-[var(--muted-foreground)]">ΔE 0.00 eV · 1.11 Å</span>
+        </div>
+        <canvas id="cuCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 245px; display:block;"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FE = {
+      metal: "Fe",
+      center: [2.866, 2.15, 8.15],
+      s: [0.0, 0.1495, 0.3782, 0.5644, 0.7586, 0.8789, 1.0],
+      e: [0.0, 0.1262, 0.2814, 4.2669, 4.4295, 4.5476, 4.4867],
+      d: [1.13, 1.1296, 1.1833, 2.1164, 2.1457, 2.5276, 2.866],
+      pos: [
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.586,1.433,7.313],[4.146,1.433,7.313],[1.303,4.299,7.324],[4.429,4.299,7.324],[0,0.15,8.591],[2.866,-0.146,8.679],[0,2.716,8.591],[2.866,3.012,8.679],[2.301,1.433,10.664],[3.431,1.433,10.664]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.431,1.433,7.396],[4.301,1.433,7.396],[1.43,4.299,7.164],[4.302,4.299,7.164],[0,-0.13,8.589],[2.866,-0.136,8.611],[0,2.996,8.589],[2.866,3.002,8.611],[2.301,1.433,10.603],[3.431,1.433,10.603]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.271,1.433,7.391],[4.461,1.433,7.391],[1.213,4.299,7.392],[4.519,4.299,7.392],[0,0.064,8.999],[2.866,-0.149,8.492],[0,2.802,8.999],[2.866,3.015,8.492],[2.274,1.433,10.436],[3.458,1.433,10.436]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.268,1.433,7.387],[4.464,1.433,7.387],[1.218,4.299,7.415],[4.514,4.299,7.415],[0,0.098,9.043],[2.866,-0.127,8.552],[0,2.768,9.043],[2.866,2.993,8.552],[1.808,1.433,10.286],[3.924,1.433,10.286]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.565,1.433,7.427],[4.167,1.433,7.427],[1.22,4.299,7.278],[4.512,4.299,7.278],[0,0.146,8.759],[2.866,-0.301,8.54],[0,2.72,8.759],[2.866,3.167,8.54],[1.793,1.433,10.068],[3.939,1.433,10.068]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.545,1.433,7.429],[4.187,1.433,7.429],[1.296,4.299,7.173],[4.436,4.299,7.173],[0,-0.043,8.686],[2.866,-0.284,8.617],[0,2.909,8.686],[2.866,3.15,8.617],[1.602,1.433,10.021],[4.13,1.433,10.021]],
+        [[0,0,6],[2.866,0,6],[0,2.866,6],[2.866,2.866,6],[1.433,1.433,7.418],[4.299,1.433,7.418],[1.433,4.299,7.089],[4.299,4.299,7.089],[0,-0.216,8.668],[2.866,-0.216,8.668],[0,3.082,8.668],[2.866,3.082,8.668],[1.433,1.433,9.997],[4.299,1.433,9.997]]
+      ]
+    };
+
+    const CU = {
+      metal: "Cu",
+      center: [2.1, 1.5, 9.0],
+      s: [0.0, 0.2582, 0.5758, 0.7765, 1.0],
+      e: [0.0, 0.0488, 3.74, 5.5264, 5.4599],
+      d: [1.1092, 1.1138, 1.5358, 2.1297, 2.5562],
+      pos: [
+        [[0,0,6],[2.556,0,6],[0,2.556,6],[2.556,2.556,6],[1.283,1.267,7.985],[3.829,1.267,7.984],[1.283,3.846,7.985],[3.829,3.845,7.984],[-0.003,0,9.945],[2.552,0,10.32],[0.001,2.556,9.94],[2.557,2.556,9.913],[2.007,0,12.257],[3.116,0,12.258]],
+        [[0,0,6],[2.556,0,6],[0,2.556,6],[2.556,2.556,6],[1.275,1.267,8.004],[3.837,1.267,8.004],[1.275,3.846,8.004],[3.837,3.846,8.004],[-0.002,0,10.341],[2.553,0,10.07],[0.001,2.556,9.968],[2.557,2.556,9.936],[2.003,0,12.033],[3.117,0,12.031]],
+        [[0,0,6],[2.556,0,6],[0,2.556,6],[2.556,2.556,6],[1.273,1.269,7.993],[3.839,1.269,7.993],[1.273,3.843,7.993],[3.839,3.843,7.993],[0,0,10.806],[2.555,0,10.141],[0,2.556,9.99],[2.556,2.556,10.003],[1.79,0,11.736],[3.326,0,11.735]],
+        [[0,0,6],[2.556,0,6],[0,2.556,6],[2.556,2.556,6],[1.274,1.27,7.989],[3.838,1.27,7.989],[1.274,3.842,7.989],[3.838,3.842,7.989],[0.001,0,10.804],[2.556,0,10.255],[0,2.556,9.997],[2.557,2.556,10.008],[1.492,0,11.678],[3.622,0,11.676]],
+        [[0,0,6],[2.556,0,6],[0,2.556,6],[2.556,2.556,6],[1.278,1.272,7.984],[3.834,1.272,7.984],[1.278,3.84,7.984],[3.834,3.84,7.984],[0,0,10.508],[2.556,0,10.508],[0.001,2.556,10.007],[2.557,2.556,10.007],[1.279,0,11.677],[3.835,0,11.677]]
+      ]
+    };
+
+    let playing = true, view = "3d", u = 0, dir = 1, rotPhase = 0, lastTs = null;
+    const feCanvas = document.getElementById("feCanvas");
+    const cuCanvas = document.getElementById("cuCanvas");
+    const feBadge = document.getElementById("feBadge");
+    const cuBadge = document.getElementById("cuBadge");
+    const playBtn = document.getElementById("playBtn");
+    const scrub = document.getElementById("scrub");
+    const sVal = document.getElementById("sVal");
+    const viewBtns = Array.from(document.querySelectorAll(".view-btn"));
+
+    function cssVar(n, fb) {
+      return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb;
+    }
+
+    function updateViewBtns() {
+      const p = cssVar("--primary", "#2563eb");
+      const pf = cssVar("--primary-foreground", "#ffffff");
+      const m = cssVar("--muted-foreground", "#64748b");
+      viewBtns.forEach(b => {
+        const a = b.dataset.view === view;
+        b.style.background = a ? p : "transparent";
+        b.style.color = a ? pf : m;
+        b.style.fontWeight = a ? "600" : "400";
+      });
+    }
+
+    function interpScalar(xs, ys, s) {
+      if (s <= xs[0]) return ys[0];
+      if (s >= xs[xs.length - 1]) return ys[ys.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (s >= xs[i] && s <= xs[i + 1]) {
+          const a = (s - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9);
+          const t = a * a * (3 - 2 * a);
+          return (1 - t) * ys[i] + t * ys[i + 1];
+        }
+      }
+      return ys[ys.length - 1];
+    }
+
+    function interpPos(sys, s) {
+      let i = 0;
+      while (i < sys.s.length - 2 && s > sys.s[i + 1]) i++;
+      const a = Math.max(0, Math.min(1, (s - sys.s[i]) / Math.max(sys.s[i + 1] - sys.s[i], 1e-9)));
+      return sys.pos[i].map((pt, k) => [
+        (1 - a) * pt[0] + a * sys.pos[i + 1][k][0],
+        (1 - a) * pt[1] + a * sys.pos[i + 1][k][1],
+        (1 - a) * pt[2] + a * sys.pos[i + 1][k][2],
+      ]);
+    }
+
+    function drawSystem(canvas, sys) {
+      const r = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(120, r.width), h = Math.max(120, r.height);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const isCu = sys.metal === "Cu";
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const pos = interpPos(sys, u);
+      const curE = interpScalar(sys.s, sys.e, u);
+      const curD = interpScalar(sys.s, sys.d, u);
+      const [cx, cy, cz] = sys.center;
+      const yaw = -0.44 + 0.14 * Math.sin(rotPhase);
+      const pitch = 0.36;
+
+      function proj(pt) {
+        const x = pt[0] - cx, y = pt[1] - cy, z = pt[2] - cz;
+        if (view === "side") {
+          const sc = Math.min(w / 7.8, h / 8.0);
+          return { px: w * 0.5 + x * sc, py: h * 0.55 - z * sc, depth: y, sc };
+        }
+        if (view === "top") {
+          const sc = Math.min(w / 7.6, h / 7.6);
+          return { px: w * 0.5 + x * sc, py: h * 0.52 - y * sc, depth: z, sc };
+        }
+        const x1 = x * Math.cos(yaw) - y * Math.sin(yaw);
+        const y1 = x * Math.sin(yaw) + y * Math.cos(yaw);
+        const z2 = z * Math.cos(pitch) - y1 * Math.sin(pitch);
+        const y2 = z * Math.sin(pitch) + y1 * Math.cos(pitch);
+        const persp = 1 / (1 - y2 * 0.042);
+        const sc = Math.min(w / 8.4, h / 8.2) * persp;
+        return { px: w * 0.5 + x1 * sc, py: h * 0.57 - z2 * sc, depth: y2, sc };
+      }
+
+      const items = pos.map((pt, i) => ({
+        i, isN: i >= 12, layer: i < 4 ? 0 : (i < 8 ? 1 : 2), pt, ...proj(pt)
+      }));
+      const n0 = items[12], n1 = items[13];
+      items.sort((a, b) => a.depth - b.depth);
+
+      const drawBond = () => {
+        if (curD > 2.35) return;
+        const strength = Math.max(0, Math.min(1, 1 - (curD - 1.1) / 1.25));
+        ctx.save();
+        ctx.strokeStyle = curD < 1.55 ? "#3b82f6" : "#ef4444";
+        ctx.globalAlpha = 0.35 + 0.65 * strength;
+        ctx.lineWidth = 1.8 + 4.2 * strength;
+        if (curD >= 1.55) ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(n0.px, n0.py);
+        ctx.lineTo(n1.px, n1.py);
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      let bondDrawn = false;
+      for (const it of items) {
+        if (!bondDrawn && it.isN) { drawBond(); bondDrawn = true; }
+        const baseR = it.isN ? 0.55 : (it.layer === 2 ? 0.62 : 0.54);
+        const rad = Math.max(7.5, Math.min(19, baseR * it.sc));
+        ctx.beginPath();
+        ctx.arc(it.px, it.py, rad, 0, Math.PI * 2);
+        const g = ctx.createRadialGradient(it.px - rad * 0.3, it.py - rad * 0.3, rad * 0.12, it.px, it.py, rad);
+        if (it.isN) {
+          g.addColorStop(0, "#93c5fd"); g.addColorStop(0.55, "#2563eb"); g.addColorStop(1, "#1e3a8a");
+        } else if (isCu) {
+          if (it.layer === 2) { g.addColorStop(0, "#fed7aa"); g.addColorStop(0.55, "#ea580c"); g.addColorStop(1, "#7c2d12"); }
+          else { g.addColorStop(0, "#fdba74"); g.addColorStop(0.55, "#c2410c"); g.addColorStop(1, "#431407"); }
+        } else {
+          if (it.layer === 2) { g.addColorStop(0, "#e2e8f0"); g.addColorStop(0.6, "#94a3b8"); g.addColorStop(1, "#475569"); }
+          else { g.addColorStop(0, "#cbd5e1"); g.addColorStop(0.6, "#64748b"); g.addColorStop(1, "#334155"); }
+        }
+        ctx.fillStyle = g;
+        ctx.globalAlpha = it.isN ? 1.0 : (it.layer === 2 ? 0.96 : (it.layer === 1 ? 0.76 : 0.54));
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = it.isN ? "#1e3a8a" : border;
+        ctx.lineWidth = it.isN ? 1.4 : 0.85;
+        ctx.stroke();
+        if (it.isN) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("N", it.px, it.py + 0.5);
+        }
+      }
+      if (!bondDrawn) drawBond();
+
+      // Tiny inline state label
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = muted;
+      ctx.textAlign = "left";
+      const stateTxt = u < 0.08 ? "IS: N₂*" : (u > 0.92 ? "FS: 2N*" : (curD < 1.55 ? "Stretching" : "Cleaving"));
+      ctx.fillText(`${sys.metal} · ${stateTxt}`, 10, h - 10);
+
+      return { curE, curD };
+    }
+
+    function render() {
+      const feRes = drawSystem(feCanvas, FE);
+      const cuRes = drawSystem(cuCanvas, CU);
+      feBadge.textContent = `ΔE ${feRes.curE.toFixed(2)} eV · ${feRes.curD.toFixed(2)} Å`;
+      cuBadge.textContent = `ΔE ${cuRes.curE.toFixed(2)} eV · ${cuRes.curD.toFixed(2)} Å`;
+      sVal.textContent = u.toFixed(2);
+      scrub.value = Math.round(u * 1000);
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (playing) {
+        u += dir * dt * 0.22;
+        if (u >= 1) { u = 1; dir = -1; }
+        if (u <= 0) { u = 0; dir = 1; }
+        rotPhase += dt * 0.85;
+      }
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "Pause" : "Play";
+    });
+    scrub.addEventListener("input", () => { u = Number(scrub.value) / 1000; render(); });
+    viewBtns.forEach(b => b.addEventListener("click", () => {
+      view = b.dataset.view;
+      updateViewBtns();
+      render();
+    }));
+    window.addEventListener("resize", render);
+    window.addEventListener("themechange", () => { updateViewBtns(); render(); });
+
+    updateViewBtns();
+    render();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

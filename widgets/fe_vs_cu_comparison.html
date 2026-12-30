@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <button id="playBtn" type="button"
+        class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+        Pause
+      </button>
+      <span class="text-[var(--muted-foreground)] shrink-0">Reaction coord s</span>
+      <input id="scrub" type="range" min="0" max="1000" value="0"
+        class="accent-[var(--primary)] flex-1 min-w-[110px] cursor-pointer" />
+      <span id="coordReadout" class="font-mono tabular-nums text-[var(--foreground)] w-12 text-right">0.00</span>
+    </div>
+
+    <!-- Overlaid energy hill canvas -->
+    <canvas id="cmpCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 235px; display:block;"></canvas>
+
+    <!-- Live comparison readout -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-[var(--card-border)] text-xs font-mono tabular-nums">
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Fe(100) ΔE</span><span id="feE" class="font-semibold">0.00 eV</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Fe(100) d(N–N)</span><span id="feD" class="font-semibold">1.13 Å</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Cu(100) ΔE</span><span id="cuE" class="font-semibold">0.00 eV</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Cu(100) d(N–N)</span><span id="cuD" class="font-semibold">1.11 Å</span></div>
+    </div>
+  </div>
+
+  <script>
+    const FE = {
+      s: [0.0, 0.1495, 0.3782, 0.5644, 0.7586, 0.8789, 1.0],
+      e: [0.0, 0.1262, 0.2814, 4.2669, 4.4295, 4.5476, 4.4867],
+      d: [1.13, 1.1296, 1.1833, 2.1164, 2.1457, 2.5276, 2.866],
+      ts: 5,
+    };
+    const CU = {
+      s: [0.0, 0.2582, 0.5758, 0.7765, 1.0],
+      e: [0.0, 0.0488, 3.74, 5.5264, 5.4599],
+      d: [1.1092, 1.1138, 1.5358, 2.1297, 2.5562],
+      ts: 3,
+    };
+
+    let playing = true, u = 0, dir = 1, lastTs = null;
+    const canvas = document.getElementById("cmpCanvas");
+    const playBtn = document.getElementById("playBtn");
+    const scrub = document.getElementById("scrub");
+    const coordReadout = document.getElementById("coordReadout");
+    const feE = document.getElementById("feE");
+    const feD = document.getElementById("feD");
+    const cuE = document.getElementById("cuE");
+    const cuD = document.getElementById("cuD");
+
+    function cssVar(n, fb) {
+      return getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb;
+    }
+
+    function interp(xs, ys, x) {
+      if (x <= xs[0]) return ys[0];
+      if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (x >= xs[i] && x <= xs[i + 1]) {
+          const a = (x - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9);
+          const t = a * a * (3 - 2 * a);
+          return (1 - t) * ys[i] + t * ys[i + 1];
+        }
+      }
+      return ys[ys.length - 1];
+    }
+
+    function draw() {
+      const r = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(120, r.width), h = Math.max(120, r.height);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const fg = cssVar("--foreground", "#e2e8f0");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const feCol = "#3b82f6";
+      const cuCol = "#f97316";
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const pad = { l: 46, r: 18, t: 24, b: 36 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const yMin = -0.35, yMax = 6.2;
+      const tx = x => pad.l + x * pw;
+      const ty = y => pad.t + (1 - (y - yMin) / (yMax - yMin)) * ph;
+
+      // Grid
+      ctx.font = "11px monospace";
+      ctx.fillStyle = muted;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const yv of [0, 1, 2, 3, 4, 5, 6]) {
+        const py = ty(yv);
+        ctx.strokeStyle = border;
+        ctx.globalAlpha = 0.4;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(w - pad.r, py);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillText(yv.toFixed(0), pad.l - 7, py);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (const xv of [0, 0.25, 0.5, 0.75, 1.0]) ctx.fillText(xv.toFixed(2), tx(xv), h - pad.b + 6);
+      ctx.font = "11px sans-serif";
+      ctx.fillText("Normalized Reaction Coordinate s (N₂* → 2N*)", pad.l + pw * 0.5, h - 14);
+
+      ctx.save();
+      ctx.translate(13, pad.t + ph * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.fillText("ΔE (eV)", 0, 0);
+      ctx.restore();
+
+      // Vertical tracker line
+      ctx.save();
+      ctx.strokeStyle = muted;
+      ctx.globalAlpha = 0.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(tx(u), ty(yMin));
+      ctx.lineTo(tx(u), ty(yMax));
+      ctx.stroke();
+      ctx.restore();
+
+      // Fe curve
+      ctx.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const xs = i / 120;
+        const ys = interp(FE.s, FE.e, xs);
+        i === 0 ? ctx.moveTo(tx(xs), ty(ys)) : ctx.lineTo(tx(xs), ty(ys));
+      }
+      ctx.strokeStyle = feCol;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Cu curve
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const xs = i / 120;
+        const ys = interp(CU.s, CU.e, xs);
+        i === 0 ? ctx.moveTo(tx(xs), ty(ys)) : ctx.lineTo(tx(xs), ty(ys));
+      }
+      ctx.strokeStyle = cuCol;
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+
+      // Points
+      FE.s.forEach((xs, i) => {
+        ctx.beginPath();
+        ctx.arc(tx(xs), ty(FE.e[i]), i === FE.ts ? 5 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = feCol;
+        ctx.fill();
+      });
+      CU.s.forEach((xs, i) => {
+        ctx.beginPath();
+        ctx.arc(tx(xs), ty(CU.e[i]), i === CU.ts ? 5 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = cuCol;
+        ctx.fill();
+      });
+
+      // Labels
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillStyle = feCol;
+      ctx.fillText("Fe(100) · Ea = 4.55 eV", pad.l + 8, pad.t + 2);
+      ctx.fillStyle = cuCol;
+      ctx.fillText("Cu(100) · Ea = 5.53 eV (+0.98 eV higher)", pad.l + 8, pad.t + 18);
+
+      // Moving markers
+      const yFe = interp(FE.s, FE.e, u);
+      const yCu = interp(CU.s, CU.e, u);
+      const dFe = interp(FE.s, FE.d, u);
+      const dCu = interp(CU.s, CU.d, u);
+
+      [[yFe, feCol], [yCu, cuCol]].forEach(([yv, col]) => {
+        ctx.beginPath();
+        ctx.arc(tx(u), ty(yv), 6.8, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      });
+
+      coordReadout.textContent = u.toFixed(2);
+      feE.textContent = yFe.toFixed(2) + " eV";
+      feD.textContent = dFe.toFixed(2) + " Å";
+      cuE.textContent = yCu.toFixed(2) + " eV";
+      cuD.textContent = dCu.toFixed(2) + " Å";
+      scrub.value = Math.round(u * 1000);
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (playing) {
+        u += dir * dt * 0.22;
+        if (u >= 1) { u = 1; dir = -1; }
+        if (u <= 0) { u = 0; dir = 1; }
+      }
+      draw();
+      requestAnimationFrame(tick);
+    }
+
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "Pause" : "Play";
+    });
+    scrub.addEventListener("input", () => { u = Number(scrub.value) / 1000; draw(); });
+    window.addEventListener("resize", draw);
+    window.addEventListener("themechange", draw);
+    draw();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

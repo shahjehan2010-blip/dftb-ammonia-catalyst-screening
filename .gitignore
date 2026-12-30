@@ -1,0 +1,16 @@
+# Large third-party binaries & downloaded SKF archives
+opt/
+slakos/
+skf_fe_n_h/
+
+# Heavy scratch work directories & intermediate logs
+work/
+video/scenes/
+video/qc/
+video/audio/*.mp3
+video/concat.txt
+
+# Python cache
+__pycache__/
+*.pyc
+.DS_Store

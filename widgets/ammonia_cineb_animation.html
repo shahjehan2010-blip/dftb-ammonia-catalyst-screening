@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <button id="playBtn" type="button"
+        class="px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+        Pause
+      </button>
+      <div class="flex items-center gap-1.5 flex-1 min-w-[130px]">
+        <span class="text-[var(--muted-foreground)] shrink-0">Path</span>
+        <input id="scrub" type="range" min="0" max="1000" value="0"
+          class="accent-[var(--primary)] w-full cursor-pointer" />
+      </div>
+      <div class="inline-flex rounded-md border border-[var(--border)] overflow-hidden shrink-0">
+        <button data-view="3d" class="view-btn px-2 py-1 text-xs cursor-pointer">3D</button>
+        <button data-view="side" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Side</button>
+        <button data-view="top" class="view-btn px-2 py-1 text-xs border-l border-[var(--border)] cursor-pointer">Top</button>
+      </div>
+      <button id="speedBtn" type="button"
+        class="px-2 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer font-mono">
+        1.0×
+      </button>
+    </div>
+
+    <!-- Dual synced canvases -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-1">
+          <span id="viewTitle" class="font-medium text-[var(--foreground)]">Fe(100) · N₂* → 2N* (3D)</span>
+          <span id="stateBadge" class="font-mono px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--foreground)]">IS · N₂*</span>
+        </div>
+        <canvas id="atomCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 235px; display:block;"></canvas>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)] mb-1">
+          <span class="font-medium text-[var(--foreground)]">CI-NEB Energy Profile</span>
+          <span class="font-mono">Ea = 4.55 eV</span>
+        </div>
+        <canvas id="energyCanvas" class="w-full rounded-lg border border-[var(--card-border)]" style="height: 235px; display:block;"></canvas>
+      </div>
+    </div>
+
+    <!-- Compact live readout bar -->
+    <div class="grid grid-cols-4 gap-2 pt-1.5 border-t border-[var(--card-border)] text-xs font-mono tabular-nums">
+      <div><span class="text-[var(--muted-foreground)] block font-sans">Coord s</span><span id="roS" class="text-[var(--foreground)] font-semibold">0.000</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">ΔE (eV)</span><span id="roE" class="text-[var(--foreground)] font-semibold">0.000</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">d(N–N)</span><span id="roD" class="text-[var(--foreground)] font-semibold">1.130 Å</span></div>
+      <div><span class="text-[var(--muted-foreground)] block font-sans">h(N–Fe)</span><span id="roH" class="text-[var(--foreground)] font-semibold">1.985 Å</span></div>
+    </div>
+  </div>
+
+  <script>
+    const DATA = {
+      cell: [5.732, 5.732, 14.866],
+      s_norm: [0.0, 0.1495, 0.3782, 0.5644, 0.7586, 0.8789, 1.0],
+      rel_e: [0.0, 0.1262, 0.2814, 4.2669, 4.4295, 4.5476, 4.4867],
+      d_nn: [1.13, 1.1296, 1.1833, 2.1164, 2.1457, 2.5276, 2.866],
+      h_nfe: [1.9852, 1.9929, 1.4369, 1.2423, 1.3091, 1.335, 1.3287],
+      ts_idx: 5,
+      positions: [
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.5861,1.433,7.3126],[4.1459,1.433,7.3126],[1.3032,4.299,7.3236],[4.4288,4.299,7.3236],[0.0,0.1498,8.5905],[2.866,-0.1461,8.6791],[0.0,2.7162,8.5905],[2.866,3.0121,8.6791],[2.301,1.433,10.6643],[3.431,1.433,10.6643]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.4306,1.433,7.3962],[4.3014,1.433,7.3962],[1.4297,4.299,7.1635],[4.3023,4.299,7.1635],[0.0,-0.1302,8.5889],[2.866,-0.1358,8.6105],[0.0,2.9962,8.5889],[2.866,3.0018,8.6105],[2.3012,1.433,10.6034],[3.4308,1.433,10.6034]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.2707,1.433,7.3913],[4.4613,1.433,7.3913],[1.2134,4.299,7.3922],[4.5186,4.299,7.3922],[0.0,0.0644,8.9987],[2.866,-0.1491,8.4918],[0.0,2.8016,8.9987],[2.866,3.0151,8.4918],[2.2744,1.433,10.4356],[3.4576,1.433,10.4356]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.2678,1.433,7.3867],[4.4642,1.433,7.3867],[1.2178,4.299,7.415],[4.5142,4.299,7.415],[0.0,0.098,9.0432],[2.866,-0.127,8.5519],[0.0,2.768,9.0432],[2.866,2.993,8.5519],[1.8078,1.433,10.2855],[3.9242,1.433,10.2855]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.565,1.433,7.4274],[4.167,1.433,7.4274],[1.2198,4.299,7.2783],[4.5122,4.299,7.2783],[0.0,0.1457,8.7589],[2.866,-0.3006,8.5401],[0.0,2.7203,8.7589],[2.866,3.1666,8.5401],[1.7931,1.433,10.068],[3.9389,1.433,10.068]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.545,1.433,7.429],[4.187,1.433,7.429],[1.2963,4.299,7.1726],[4.4357,4.299,7.1726],[0.0,-0.0433,8.6862],[2.866,-0.2835,8.6172],[0.0,2.9093,8.6862],[2.866,3.1495,8.6172],[1.6022,1.433,10.0212],[4.1298,1.433,10.0212]],
+        [[0.0,0.0,6.0],[2.866,0.0,6.0],[0.0,2.866,6.0],[2.866,2.866,6.0],[1.433,1.433,7.4181],[4.299,1.433,7.4181],[1.433,4.299,7.0892],[4.299,4.299,7.0892],[0.0,-0.2161,8.6684],[2.866,-0.2161,8.6684],[0.0,3.0821,8.6684],[2.866,3.0821,8.6684],[1.433,1.433,9.9971],[4.299,1.433,9.9971]]
+      ]
+    };
+
+    const speeds = [0.5, 1.0, 2.0];
+    let speedIdx = 1;
+    let playing = true;
+    let view = "3d";
+    let u = 0;       // [0, 1]
+    let dir = 1;     // ping-pong
+    let lastTs = null;
+    let rotPhase = 0;
+
+    const atomCanvas = document.getElementById("atomCanvas");
+    const energyCanvas = document.getElementById("energyCanvas");
+    const playBtn = document.getElementById("playBtn");
+    const scrub = document.getElementById("scrub");
+    const speedBtn = document.getElementById("speedBtn");
+    const viewTitle = document.getElementById("viewTitle");
+    const stateBadge = document.getElementById("stateBadge");
+    const roS = document.getElementById("roS");
+    const roE = document.getElementById("roE");
+    const roD = document.getElementById("roD");
+    const roH = document.getElementById("roH");
+    const viewBtns = Array.from(document.querySelectorAll(".view-btn"));
+
+    function cssVar(name, fallback) {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    }
+
+    function interpScalar(arr, s) {
+      const xs = DATA.s_norm;
+      if (s <= xs[0]) return arr[0];
+      if (s >= xs[xs.length - 1]) return arr[arr.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (s >= xs[i] && s <= xs[i + 1]) {
+          const a = (s - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9);
+          // Smoothstep blend for visually fluid curve & motion
+          const t = a * a * (3 - 2 * a);
+          return (1 - t) * arr[i] + t * arr[i + 1];
+        }
+      }
+      return arr[arr.length - 1];
+    }
+
+    function interpPositions(s) {
+      const xs = DATA.s_norm;
+      let i = 0;
+      while (i < xs.length - 2 && s > xs[i + 1]) i++;
+      const a = Math.max(0, Math.min(1, (s - xs[i]) / Math.max(xs[i + 1] - xs[i], 1e-9)));
+      const p0 = DATA.positions[i];
+      const p1 = DATA.positions[i + 1];
+      return p0.map((pt, k) => [
+        (1 - a) * pt[0] + a * p1[k][0],
+        (1 - a) * pt[1] + a * p1[k][1],
+        (1 - a) * pt[2] + a * p1[k][2],
+      ]);
+    }
+
+    function resizeCanvas(c) {
+      const rect = c.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(100, Math.round(rect.width * dpr));
+      const h = Math.max(100, Math.round(rect.height * dpr));
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      return { w: rect.width, h: rect.height, dpr };
+    }
+
+    function updateViewButtons() {
+      const primary = cssVar("--primary", "#2563eb");
+      const primaryFg = cssVar("--primary-foreground", "#ffffff");
+      viewBtns.forEach(btn => {
+        const active = btn.dataset.view === view;
+        btn.style.background = active ? primary : "transparent";
+        btn.style.color = active ? primaryFg : cssVar("--muted-foreground", "#64748b");
+        btn.style.fontWeight = active ? "600" : "400";
+      });
+      const label = view === "3d" ? "3D" : (view === "side" ? "Side x–z" : "Top x–y");
+      viewTitle.textContent = `Fe(100) · N₂* → 2N* (${label})`;
+    }
+
+    function drawAtoms(pos, dNN) {
+      const { w, h, dpr } = resizeCanvas(atomCanvas);
+      const ctx = atomCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const fg = cssVar("--foreground", "#e2e8f0");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const accent = cssVar("--primary", "#3b82f6");
+      const danger = cssVar("--error", "#ef4444");
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Center of mass of Fe slab
+      const cx = 2.866, cy = 2.15, cz = 8.1;
+      const yaw = -0.45 + 0.14 * Math.sin(rotPhase);
+      const pitch = 0.42;
+
+      function project(pt) {
+        const x = pt[0] - cx;
+        const y = pt[1] - cy;
+        const z = pt[2] - cz;
+        if (view === "side") {
+          const scale = Math.min(w / 7.8, h / 7.0);
+          return { px: w * 0.5 + x * scale, py: h * 0.55 - z * scale, depth: y, scale };
+        }
+        if (view === "top") {
+          const scale = Math.min(w / 7.6, h / 7.2);
+          return { px: w * 0.5 + x * scale, py: h * 0.52 - (pt[1] - 2.15) * scale, depth: z, scale };
+        }
+        // 3D perspective-ish rotation
+        const x1 = x * Math.cos(yaw) - y * Math.sin(yaw);
+        const y1 = x * Math.sin(yaw) + y * Math.cos(yaw);
+        const z2 = z * Math.cos(pitch) - y1 * Math.sin(pitch);
+        const y2 = z * Math.sin(pitch) + y1 * Math.cos(pitch);
+        const persp = 1 / (1 - y2 * 0.045);
+        const scale = Math.min(w / 8.2, h / 7.0) * persp;
+        return { px: w * 0.5 + x1 * scale, py: h * 0.56 - z2 * scale, depth: y2, scale };
+      }
+
+      // Draw subtle unit cell outline in Top / 3D views
+      if (view === "top" || view === "3d") {
+        const zBase = 8.6;
+        const corners = [
+          project([0, 0, zBase]),
+          project([5.732, 0, zBase]),
+          project([5.732, 5.732, zBase]),
+          project([0, 5.732, zBase]),
+        ];
+        ctx.save();
+        ctx.strokeStyle = border;
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        corners.forEach((c, idx) => idx === 0 ? ctx.moveTo(c.px, c.py) : ctx.lineTo(c.px, c.py));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Build sortable render list
+      const items = pos.map((pt, idx) => {
+        const pr = project(pt);
+        const isN = idx >= 12;
+        const layer = idx < 4 ? 0 : (idx < 8 ? 1 : 2);
+        return { idx, isN, layer, pt, ...pr };
+      });
+
+      const n0 = items[12], n1 = items[13];
+
+      // Draw faint Fe-N interaction lines to nearby top Fe atoms
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.25;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.2;
+      for (const n of [n0, n1]) {
+        for (let j = 8; j < 12; j++) {
+          const fe = items[j];
+          const dist = Math.hypot(n.pt[0]-fe.pt[0], n.pt[1]-fe.pt[1], n.pt[2]-fe.pt[2]);
+          if (dist < 2.65) {
+            ctx.beginPath();
+            ctx.moveTo(n.px, n.py);
+            ctx.lineTo(fe.px, fe.py);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+
+      items.sort((a, b) => a.depth - b.depth);
+
+      // Helper to draw N-N bond
+      function drawNNBond() {
+        if (dNN > 2.35) return;
+        const strength = Math.max(0, Math.min(1, 1 - (dNN - 1.1) / 1.25));
+        ctx.save();
+        ctx.strokeStyle = dNN < 1.55 ? accent : danger;
+        ctx.globalAlpha = 0.35 + 0.65 * strength;
+        ctx.lineWidth = 1.8 + 4.2 * strength;
+        if (dNN >= 1.55) ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(n0.px, n0.py);
+        ctx.lineTo(n1.px, n1.py);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw atoms back-to-front
+      let bondDrawn = false;
+      const nDepth = Math.min(n0.depth, n1.depth);
+      for (const it of items) {
+        if (!bondDrawn && it.isN) {
+          drawNNBond();
+          bondDrawn = true;
+        }
+        const baseR = it.isN ? 0.56 : (it.layer === 2 ? 0.64 : 0.56);
+        const r = Math.max(8, Math.min(20, baseR * it.scale));
+
+        ctx.beginPath();
+        ctx.arc(it.px, it.py, r, 0, Math.PI * 2);
+
+        const grad = ctx.createRadialGradient(it.px - r * 0.32, it.py - r * 0.32, r * 0.12, it.px, it.py, r);
+        if (it.isN) {
+          grad.addColorStop(0, "#93c5fd");
+          grad.addColorStop(0.55, "#2563eb");
+          grad.addColorStop(1, "#1e3a8a");
+        } else if (it.layer === 2) {
+          grad.addColorStop(0, "#e2e8f0");
+          grad.addColorStop(0.6, "#94a3b8");
+          grad.addColorStop(1, "#475569");
+        } else {
+          grad.addColorStop(0, "#cbd5e1");
+          grad.addColorStop(0.6, "#64748b");
+          grad.addColorStop(1, "#334155");
+        }
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = it.isN ? 1.0 : (it.layer === 2 ? 0.96 : (it.layer === 1 ? 0.78 : 0.55));
+        ctx.fill();
+
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = it.isN ? "#1e3a8a" : border;
+        ctx.lineWidth = it.isN ? 1.4 : 0.9;
+        ctx.stroke();
+
+        if (it.isN) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("N", it.px, it.py + 0.5);
+        }
+      }
+      if (!bondDrawn) drawNNBond();
+
+      // Legend
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillStyle = muted;
+      ctx.fillText("● Fe(100)  ", 10, h - 10);
+      ctx.fillStyle = accent;
+      ctx.fillText("● N", 64, h - 10);
+    }
+
+    function drawEnergy(s, curE) {
+      const { w, h, dpr } = resizeCanvas(energyCanvas);
+      const ctx = energyCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bg = cssVar("--card", "#1e293b");
+      const border = cssVar("--border", "#334155");
+      const fg = cssVar("--foreground", "#e2e8f0");
+      const muted = cssVar("--muted-foreground", "#94a3b8");
+      const accent = cssVar("--primary", "#3b82f6");
+      const danger = cssVar("--error", "#ef4444");
+      const warn = cssVar("--warning", "#f59e0b");
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const pad = { l: 42, r: 16, t: 20, b: 34 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const yMin = -0.35, yMax = 5.3;
+
+      const tx = x => pad.l + x * pw;
+      const ty = y => pad.t + (1 - (y - yMin) / (yMax - yMin)) * ph;
+
+      // Grid lines
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.font = "11px monospace";
+      ctx.fillStyle = muted;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const yv of [0, 1, 2, 3, 4, 5]) {
+        const py = ty(yv);
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(w - pad.r, py);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillText(yv.toFixed(0), pad.l - 6, py);
+      }
+
+      // X axis ticks
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (const xv of [0, 0.25, 0.5, 0.75, 1.0]) {
+        ctx.fillText(xv.toFixed(2), tx(xv), h - pad.b + 6);
+      }
+      ctx.fillStyle = muted;
+      ctx.font = "11px sans-serif";
+      ctx.fillText("Reaction Coordinate s", pad.l + pw * 0.5, h - 14);
+
+      ctx.save();
+      ctx.translate(12, pad.t + ph * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.fillText("ΔE (eV)", 0, 0);
+      ctx.restore();
+
+      // Smooth curve
+      ctx.beginPath();
+      const steps = 120;
+      for (let i = 0; i <= steps; i++) {
+        const xs = i / steps;
+        const ys = interpScalar(DATA.rel_e, xs);
+        if (i === 0) ctx.moveTo(tx(xs), ty(ys));
+        else ctx.lineTo(tx(xs), ty(ys));
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Highlight active progress vertical line
+      ctx.save();
+      ctx.strokeStyle = warn;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(tx(s), ty(yMin));
+      ctx.lineTo(tx(s), ty(curE));
+      ctx.stroke();
+      ctx.restore();
+
+      // CI-NEB images
+      DATA.s_norm.forEach((xs, i) => {
+        const ys = DATA.rel_e[i];
+        const isTS = i === DATA.ts_idx;
+        ctx.beginPath();
+        ctx.arc(tx(xs), ty(ys), isTS ? 5.2 : 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = isTS ? danger : accent;
+        ctx.fill();
+        ctx.strokeStyle = bg;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      });
+
+      // Labels for IS, TS, FS
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = fg;
+      ctx.textAlign = "left";
+      ctx.fillText("IS", tx(0.0) + 6, ty(0.0) - 8);
+      ctx.fillStyle = danger;
+      ctx.textAlign = "center";
+      ctx.fillText("TS (4.55 eV)", tx(DATA.s_norm[DATA.ts_idx]) - 18, ty(DATA.rel_e[DATA.ts_idx]) - 12);
+      ctx.fillStyle = fg;
+      ctx.textAlign = "right";
+      ctx.fillText("FS", tx(1.0) - 4, ty(DATA.rel_e[6]) + 14);
+
+      // Live moving dot
+      ctx.beginPath();
+      ctx.arc(tx(s), ty(curE), 7, 0, Math.PI * 2);
+      ctx.fillStyle = warn;
+      ctx.fill();
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    function render() {
+      const pos = interpPositions(u);
+      const curE = interpScalar(DATA.rel_e, u);
+      const curD = interpScalar(DATA.d_nn, u);
+      const curH = interpScalar(DATA.h_nfe, u);
+
+      drawAtoms(pos, curD);
+      drawEnergy(u, curE);
+
+      roS.textContent = u.toFixed(3);
+      roE.textContent = curE.toFixed(3);
+      roD.textContent = curD.toFixed(3) + " Å";
+      roH.textContent = curH.toFixed(3) + " Å";
+      scrub.value = Math.round(u * 1000);
+
+      if (u < 0.08) stateBadge.textContent = "IS · N₂*";
+      else if (Math.abs(u - DATA.s_norm[DATA.ts_idx]) < 0.055) stateBadge.textContent = "TS · Cleaving";
+      else if (u > 0.93) stateBadge.textContent = "FS · 2N*";
+      else stateBadge.textContent = "Pathway";
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (playing) {
+        u += dir * dt * 0.22 * speeds[speedIdx];
+        if (u >= 1) { u = 1; dir = -1; }
+        if (u <= 0) { u = 0; dir = 1; }
+        rotPhase += dt * 0.9;
+      }
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "Pause" : "Play";
+    });
+    scrub.addEventListener("input", () => {
+      u = Number(scrub.value) / 1000;
+      render();
+    });
+    speedBtn.addEventListener("click", () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      speedBtn.textContent = speeds[speedIdx].toFixed(1) + "×";
+    });
+    viewBtns.forEach(btn => {
+      btn.addEventListener("click", () => {
+        view = btn.dataset.view;
+        updateViewButtons();
+        render();
+      });
+    });
+
+    window.addEventListener("resize", render);
+    window.addEventListener("themechange", () => { updateViewButtons(); render(); });
+
+    updateViewButtons();
+    render();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
